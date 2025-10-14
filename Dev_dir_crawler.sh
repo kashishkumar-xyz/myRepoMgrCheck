@@ -1,5 +1,4 @@
 #!/bin/bash
-
 # ================================================================
 # 🌀 Auto Git + GitHub Sync Script
 # Scans for *_current/ directories up to 3 levels deep,
@@ -28,6 +27,9 @@ ROOT_DIR="/home/kaz/Dev"
 LEVEL=3
 FILTER="_current/"
 
+# ---------- Tracking ----------
+declare -A STATUS_GIT STATUS_GH RESULT
+
 # ---------- Main Logic ----------
 log "🔍 Scanning '$ROOT_DIR' for directories containing '$FILTER' (depth=$LEVEL)..."
 
@@ -46,10 +48,14 @@ fi
 log "📁 Found ${#dirs[@]} directories to process."
 
 for line in "${dirs[@]}"; do
-  echo # blank line for readability
+  echo
   info "🚀 Processing: ${line}"
 
-  # ---- Check if directory exists ----
+  dir_name="$(basename "$line")"
+  STATUS_GIT["$dir_name"]="—"
+  STATUS_GH["$dir_name"]="—"
+  RESULT["$dir_name"]="❌ Failed"
+
   if [ ! -d "$line" ]; then
     warn "Skipping — directory not found: $line"
     continue
@@ -58,9 +64,15 @@ for line in "${dirs[@]}"; do
   # ---- Initialize Git if needed ----
   if [ ! -d "$line/.git" ]; then
     warn "No .git directory found."
-    git init "$line" >/dev/null
-    ok "Initialized new git repo at: $(basename "$line")"
+    if git init "$line" >/dev/null; then
+      ok "Initialized new git repo at: $dir_name"
+      STATUS_GIT["$dir_name"]="Initialized"
+    else
+      err "Failed to initialize git repo."
+      continue
+    fi
   else
+    STATUS_GIT["$dir_name"]="Exists"
     ok "Git repository already initialized."
   fi
 
@@ -78,17 +90,45 @@ for line in "${dirs[@]}"; do
     ok "Committed local changes."
   fi
 
-  # ---- Check for GitHub remote ----
+  # ---- Sync with GitHub ----
   if ! git remote | grep -q origin; then
     warn "No remote 'origin' found. Creating GitHub repo..."
-    gh repo create "$(basename "$PWD")" --source=. --public --push >/dev/null 2>&1 &&
-      ok "Repo '$(basename "$PWD")' created and pushed to GitHub." ||
+    if gh repo create "$dir_name" --source=. --public --push >/dev/null 2>&1; then
+      ok "Repo '$dir_name' created and pushed to GitHub."
+      STATUS_GH["$dir_name"]="Created"
+      RESULT["$dir_name"]="✅ Success"
+    else
       err "Failed to create GitHub repo."
+      STATUS_GH["$dir_name"]="Failed"
+    fi
   else
     info "Pushing updates to existing GitHub repo..."
-    git push origin --all >/dev/null 2>&1 && ok "All branches pushed successfully." || err "Push failed."
+    if git push origin --all >/dev/null 2>&1; then
+      ok "All branches pushed successfully."
+      STATUS_GH["$dir_name"]="Updated"
+      RESULT["$dir_name"]="✅ Success"
+    else
+      err "Push failed."
+      STATUS_GH["$dir_name"]="Push Failed"
+    fi
   fi
 done
 
+# ---------- Summary Table ----------
 echo
-ok "✨ All repositories processed successfully!"
+echo -e "${BLUE}──────────────────────────────────────────────${RESET}"
+echo -e "${BLUE}📊 SUMMARY${RESET}"
+echo -e "${BLUE}──────────────────────────────────────────────${RESET}"
+printf "%-25s %-15s %-15s %-10s\n" "Directory" "Git" "GitHub" "Result"
+echo -e "${GRAY}──────────────────────────────────────────────${RESET}"
+
+for dir in "${!RESULT[@]}"; do
+  printf "%-25s %-15s %-15s %-10s\n" \
+    "$dir" \
+    "${STATUS_GIT[$dir]}" \
+    "${STATUS_GH[$dir]}" \
+    "${RESULT[$dir]}"
+done | sort
+
+echo -e "${BLUE}──────────────────────────────────────────────${RESET}"
+ok "✨ All repositories processed."
