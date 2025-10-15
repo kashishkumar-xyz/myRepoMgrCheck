@@ -93,8 +93,9 @@ for line in "${dirs[@]}"; do
   # ---- Sync with GitHub ----
   if ! git remote | grep -q origin; then
     warn "No remote 'origin' found. Creating GitHub repo..."
-    if gh repo create "$dir_name" --source=. --public --push >/dev/null 2>&1; then
-      ok "Repo '$dir_name' created and pushed to GitHub."
+    if gh repo create "$dir_name" --source=. --public >/dev/null 2>&1; then
+      ok "Repo '$dir_name' created on GitHub."
+      git remote add origin git@github.com:kashishkumar-xyz/"$dir_name"
       STATUS_GH["$dir_name"]="Created"
       RESULT["$dir_name"]="✅ Success"
     else
